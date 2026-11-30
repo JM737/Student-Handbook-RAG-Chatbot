@@ -1,119 +1,124 @@
-# Document-Grounded Question Answering with Retrieval-Augmented Generation
+# RAG Parameter Optimization and CPU-GPU Benchmarking for JRU Documents
 
-> **Academic learning activity — not a full research study.** The professor provided the handbook PDF, chunk-configuration workbook, and starter Jupyter notebook for this assignment. The goal was to learn a document-based retrieval-augmented generation (RAG) workflow. The supplied notebook code is not presented as independently authored.
+> **Academic learning activity — not a full research study.** The professor provided the experiment notebook, source documents, and test-question workbook for this assignment. The goal was to learn retrieval-augmented generation (RAG), experiment with chunking and retrieval settings, and compare CPU and GPU runs. The supplied notebook code is not presented as independently authored.
 
 ## Project snapshot
 
 | | |
 |---|---|
-| **Task** | Build a prototype that answers questions using evidence retrieved from a school handbook PDF. |
-| **Algorithm(s)** | Dense semantic retrieval with `all-MiniLM-L6-v2` embeddings and FAISS `IndexFlatIP`; answers generated with `openai/gpt-oss-20b` through Groq. |
-| **Data** | Professor-provided JRU ESD General Information handbook for 2026–2027 (`ESD-GI-2026-2027.pdf`); 26 pages, with extractable text from 24 pages. |
-| **Target** | No supervised prediction target. The system returns a grounded natural-language answer to a user question. |
-| **Workflow** | Extract PDF text by page, normalize whitespace, create overlapping chunks, embed and index them, retrieve the top three chunks, build a token-limited prompt, and generate an answer with source references. |
-| **Reported results** | 61 chunks; embedding matrix shape `(61, 384)`; embedding took 15.982 seconds on CPU; FAISS index construction took 0.0516 seconds in the recorded run. Answer accuracy was not systematically evaluated. |
-| **Tools** | Python, Google Colab, Sentence Transformers, FAISS, pypdf, Groq API/client, gpt-oss tokenizer, pandas, and Excel. |
-| **Scope** | Course activity focused on RAG, semantic search, chunking, vector indexing, prompt construction, and evidence traceability. |
+| **Task** | Compare RAG configurations for answering questions from four JRU student-information documents, including latency and an automatic answer-quality heuristic. |
+| **Algorithm(s)** | `all-MiniLM-L6-v2` sentence embeddings, Chroma vector retrieval, and Llama 3.1 8B Instruct generation (local Hugging Face on GPU or Groq on CPU). |
+| **Data** | Four professor-provided PDFs totaling 158 pages, plus a test-question/evidence workbook. The source documents are packaged in `UNDEV_RAG_Experiment_Data.zip`. |
+| **Target** | No supervised prediction target. The output is a natural-language answer, evaluated with an instructional heuristic. |
+| **Workflow** | Load documents and questions, vary chunk size/overlap/top-k, rebuild the vector index, answer three questions over three timed repetitions after a warm-up, and compare quality and timing. |
+| **Reported results** | Of six retained GPU runs, `ESD_LOW` had the top automatic score (78.4/100) at 16.639 s mean response time; run A was fastest (13.245 s; 63.6/100). CPU measurements were unavailable, so no CPU-GPU speedup was calculated. |
+| **Tools** | Python, Google Colab, Hugging Face Transformers, Sentence Transformers, LangChain, Chroma, Groq, pandas, and Excel. |
+| **Scope** | Course exercise focused on RAG parameter tuning, answer-quality heuristics, timing methodology, and CPU/GPU benchmarking. |
 
-**View the activity paper:** [Open the PDF](BillonesJermaine_IEEE_Report_Education_RAG(2).pdf)
+**View the activity paper:** [Open the PDF](UNDEV_RAG_Experiment_Report.pdf)
 
 ## Abstract
 
-This course activity implements a document-grounded question-answering prototype for a school handbook. The professor supplied the handbook PDF and starter notebook. The notebook extracts page text, divides it into overlapping character-based chunks, embeds each chunk with `all-MiniLM-L6-v2`, and indexes the vectors with FAISS. For a question, it retrieves up to three chunks and sends the evidence in a token-limited prompt to `openai/gpt-oss-20b` hosted through Groq. The recorded run processed a 26-page PDF, extracted text from 24 pages, and produced 61 chunk vectors of 384 dimensions. These outputs demonstrate that the indexing workflow ran; the report does not provide a labeled benchmark or systematic evaluation of answer correctness, so they do not establish reliability.
+This course activity examines chunking and retrieval settings for a RAG question-answering workflow over four JRU documents. The professor supplied the source materials, test workbook, and starter notebook. The notebook embeds text with `all-MiniLM-L6-v2`, stores vectors in Chroma, retrieves the top-k chunks, and generates answers with Llama 3.1 8B Instruct. The report summarizes six retained GPU configurations and their recorded timing and heuristic quality scores. `ESD_LOW` received the highest automatic score (78.4/100), while A had the shortest average response time (13.245 seconds). Seven CPU configurations failed before measurements because an `embeddings` object was undefined. The activity therefore provides no paired CPU-GPU speedup result, and its heuristic scores do not establish factual answer accuracy.
 
 ## 1. Introduction
 
-Finding a specific date, requirement, or procedure in a long handbook can require manually locating and interpreting relevant sections. Retrieval-augmented generation (RAG) combines document search with language-model generation: the system retrieves passages from a selected source and gives them to a model as evidence for its response.
+RAG combines semantic retrieval from source documents with language-model answer generation. Chunk size, overlap, and the number of retrieved passages can affect both the evidence available to answer a question and the time required to process it.
 
-The activity explores a compact, single-PDF RAG pipeline. It focuses on how text extraction, chunk size and overlap, semantic embeddings, vector search, source metadata, and prompt constraints work together. The prompt instructs the model to answer from the retrieved passages, avoid unsupported guesses, and indicate when the evidence is insufficient.
+This activity compares seven parameter configurations over JRU elementary, junior high, senior high, and college documents. It explores answer-quality and latency trade-offs and attempts a CPU-GPU comparison. The report distinguishes successful GPU measurements from failed CPU runs, so missing values are not treated as zero.
 
 ## Materials and attribution
 
-The **professor provided the handbook PDF, chunk-configuration workbook, and starter notebook**. The supplied code is not claimed as independently authored. The learning objective was to follow the workflow, understand the RAG components, and interpret the recorded outputs.
+The **professor provided the notebook, source documents, and test-question workbook**. The supplied code is not claimed as independently authored. The course objective was to follow the experimental workflow, interpret the results, and understand the impact of RAG settings and runtime choices.
 
-The notebook uses an uploaded PDF named `ESD-GI-2026-2027.pdf` as its source. The attached workbook is `Chunk_Configuration(2).xlsx`; it documents chunk configuration, but it is **not** the chunk-inspection export named in the paper (`ESD-GI-2026-2027_chunks_inspection.xlsx`). That generated inspection workbook is not included in the supplied files. The paper, source PDF, notebook, and configuration workbook are attached to the assignment, but only this README is currently present in the project folder. Add the attachments to the `files/` folder using the filenames listed below for the relative repository links to resolve.
+The source data ZIP contains these five files:
+
+- `JHS-GI-2026-2027.pdf`
+- `SHS-GI-2026-2027.pdf`
+- `ESD-GI-2026-2027.pdf`
+- `2024-2025-COL-Student-Handbook.pdf`
+- `UNDEV_RAG_TestQuestions.xlsx`
+
+The ZIP is included in this repository. The notebook expects the four PDFs and workbook to be uploaded to Colab (or placed in the configured source directory). The separate `UNDEV_RAG_Experiment_Results.xlsx` is an available results workbook. The report references additional CSV logs from the original runs; those CSV files are not present as separate repository files.
 
 ## 2. Methods
 
 ### Data and features
 
-The source is the 2026–2027 ESD General Information handbook. The notebook extracts text from each PDF page and retains page metadata for traceability. The report records 26 pages, with text extracted from 24. The workflow does not include OCR, so content on pages without extractable text may be missing from retrieval.
+The four PDFs contain 158 pages in total: 41 college handbook pages, 24 ESD pages, 35 JHS pages, and 58 SHS pages, according to the report. The test workbook contains three fixed SHS questions spanning easy, average, and difficult tasks, with reference answers and evidence units. This is a retrieval-and-generation task, not a conventional tabular prediction task.
 
 | Data role | Fields / details |
 |---|---|
-| Predictors (`X`) | No fixed tabular predictors. Search operates on embedded text chunks and the user’s question. |
-| Target (`y`) | No supervised target; output is a natural-language response grounded in retrieved handbook passages. |
-| Source | Professor-provided `ESD-GI-2026-2027.pdf`, a 26-page PDF. The PDF is included in `files/`. |
+| Inputs | Source-document text chunks and user questions. The workbook supplies question IDs, levels, expected answers, evidence units, and source-page references. |
+| Output | Generated answer grounded in retrieved document chunks. |
+| Source | Professor-provided ZIP: [`UNDEV_RAG_Experiment_Data.zip`](UNDEV_RAG_Experiment_Data.zip). |
 
 ### Preparation and modeling workflow
 
-1. Upload and validate a handbook PDF in the notebook.
-2. Extract page text and normalize whitespace.
-3. Split each page into overlapping character chunks (default size 1,000; overlap 200).
-4. Encode chunks with `all-MiniLM-L6-v2` and build a FAISS inner-product index from normalized vectors.
-5. Encode each question and retrieve up to three most similar chunks with page and chunk metadata.
-6. Construct a prompt within a 4,096-token input budget and send it to `openai/gpt-oss-20b` through Groq.
-7. Display the answer, retrieved sources, and prompt for inspection.
+1. Load the four PDFs and test-question workbook.
+2. Extract document text and split it into overlapping character-based chunks.
+3. Embed chunks with `sentence-transformers/all-MiniLM-L6-v2` and store them in Chroma.
+4. Rebuild the index for each configuration and retrieve the configured top-k chunks.
+5. Generate answers using local 4-bit Llama 3.1 8B Instruct on a GPU, or the Groq API fallback on CPU.
+6. Use one warm-up, then time three questions with three repetitions per configuration.
+7. Compare indexing, retrieval, generation, response time, evidence coverage, retrieval hits, and an automatic answer-quality score.
+
+The matrix contains seven runs: `SHS_BASE` (1000/200/3), `ESD_LOW` (1000/100/3), A (400/50/3), B (800/100/3), C (1200/150/3), D (800/200/3), and E (800/100/5), where each tuple is chunk size / overlap / top-k.
 
 ### Technologies
 
-- **Python** for document processing, embeddings, retrieval, and API calls.
-- **Google Colab / Jupyter Notebook** for the guided workflow and interactive questions.
-- **pypdf, Sentence Transformers, FAISS, pandas, and the Groq Python client** for PDF extraction, embeddings, indexing, tabular export, and generation.
-- **Excel** for reviewing chunk configuration and exported chunk metadata.
+- **Python** for document processing, experiment orchestration, scoring, and timing.
+- **Google Colab / Jupyter Notebook** for the guided runs on CPU and GPU runtimes.
+- **Transformers, Sentence Transformers, LangChain, Chroma, and Groq** for model loading, embeddings, retrieval, and answer generation.
+- **pandas and Excel** for test data, experiment summaries, and results review.
 
 ## 3. Results
 
-The following are implementation outputs reported in the paper, not measures of answer quality:
+The following measurements are reported from the retained GPU session. The quality values are heuristic scores out of 100, not percentages of factually correct answers.
 
-| Model / run | Recorded output | Value |
-|---|---|---:|
-| Handbook text extraction and chunking | Pages with extracted text / total pages | 24 / 26 |
-| Chunking | Chunks generated | 61 |
-| Embedding | Vector dimensions / number of chunks | 384 / 61 |
-| Embedding | Recorded CPU time | 15.982 s |
-| FAISS indexing | Recorded index construction time | 0.0516 s |
+| Run | Chunk / overlap / k | Chunks | Index (s) | Response (s) | Automatic score (/100) |
+|---|---:|---:|---:|---:|---:|
+| ESD_LOW | 1000 / 100 / 3 | 437 | 1.749 | 16.639 | 78.4 |
+| A | 400 / 50 / 3 | 1001 | 3.152 | 13.245 | 63.6 |
+| B | 800 / 100 / 3 | 536 | 1.972 | 16.321 | 70.6 |
+| C | 1200 / 150 / 3 | 368 | 1.479 | 17.402 | 75.0 |
+| D | 800 / 200 / 3 | 586 | 2.308 | 20.257 | 64.0 |
+| E | 800 / 100 / 5 | 536 | 2.029 | 20.076 | 69.8 |
 
-The run shows that text extraction, chunk creation, embedding, and index construction completed for the supplied PDF. It does not establish that answers are correct or complete.
+`ESD_LOW` had the highest score among the retained GPU runs. Within the prescribed A–E configurations, C had the highest score, while A had the shortest response time. The CPU session recorded seven failures caused by `NameError: embeddings is not defined`; it contains no valid CPU benchmark times. Thus, CPU-GPU speedup is **not available**.
 
 ### Reproducibility note
 
-The report describes a 26-page source PDF called `ESD-GI-2026-2027.pdf`. The attached source file has the repository filename `ESD-GI-2026-2027(3).pdf`; use it as the PDF uploaded when running the notebook. The notebook's captured outputs are from a recorded execution and may not reproduce identical timings or outputs in another environment. The report identifies `ESD-GI-2026-2027_chunks_inspection.xlsx` as an export, but that generated file is not among the supplied attachments. `Chunk_Configuration(2).xlsx` is included and is a separate configuration workbook.
+The notebook performs three question timings with three repetitions after a warm-up. The paper says the GPU outputs are retained, but the CPU initialization failed before benchmarking. Exact timings depend on the Colab hardware and API runtime. The report describes the evaluation score as a heuristic combining evidence-unit coverage, answer/reference embedding similarity, and a retrieval hit indicator; it is not an independently validated accuracy metric.
 
 ## 4. Discussion and limitations
 
-This activity demonstrates the main stages of a small RAG pipeline and how page/chunk metadata can help a reader inspect retrieved evidence. The chunk export/configuration work also illustrates how document segmentation affects what a search system can retrieve.
+The retained GPU observations show a trade-off between response time and the notebook's automatic score. They also show that changing chunk settings can change chunk count and runtime. The reported results support only provisional choices for the tested workload.
 
-This is a **course learning activity**, not a fully fledged research study. The professor supplied the data and starter code, and the assignment focused on learning the concepts and following the workflow. The report describes one handbook and one recorded run; two pages did not yield extractable text, and OCR is not implemented. Page-local character chunks may flatten table layouts or separate related statements. The report does not include a labeled question set, retrieval precision/recall, answer-quality scores, human evaluation, or tests of abstention on unanswerable questions. The reported timings are from one runtime and are not general performance guarantees.
+This is a **course learning activity**, not a fully fledged research study. The professor supplied the data and starter code, and the assignment focused on learning the concepts and following the workflow. The report uses only three fixed questions, and its quality score is heuristic. The GPU run completed for six configurations, but the CPU run failed for all seven; consequently, the experiment cannot establish CPU-GPU speedup or compare hardware performance. The recorded model-load cost and observed timings also depend on the runtime environment.
 
 ## Reproduction
 
-Open [`PT_F1_BILLONES_JERMAINE_FINAL_GROQ(2).ipynb`](files/PT_F1_BILLONES_JERMAINE_FINAL_GROQ(2).ipynb) in Google Colab or Jupyter. In Colab, upload `ESD-GI-2026-2027(3).pdf` when prompted, or update the PDF path/name in the notebook. The attached [`Chunk_Configuration(2).xlsx`](files/Chunk_Configuration(2).xlsx) is a configuration workbook; the generated chunk-inspection workbook described in the paper is not included. **The input PDF, notebook, workbook, and paper are not currently present in this project folder.** Add the supplied attachments to `files/` before using the relative links below.
+Open [`UNDEV_RAG_Experiment_Notebook.ipynb`](UNDEV_RAG_Experiment_Notebook.ipynb) in Google Colab. Upload [`UNDEV_RAG_Experiment_Data.zip`](UNDEV_RAG_Experiment_Data.zip), extract its four PDFs and `UNDEV_RAG_TestQuestions.xlsx`, then run the notebook cells in order. The paper and results workbook are available as [`UNDEV_RAG_Experiment_Report.pdf`](UNDEV_RAG_Experiment_Report.pdf) and [`UNDEV_RAG_Experiment_Results.xlsx`](UNDEV_RAG_Experiment_Results.xlsx).
 
-The notebook uses a Groq API key stored as a Colab secret. Set up your own key as a secret named `GROQ_API_KEY`; never commit a key to the repository. Install the notebook's dependencies in the runtime (the exact notebook setup cells are authoritative):
-
-```bash
-pip install pypdf sentence-transformers faiss-cpu groq transformers pandas openpyxl
-```
-
-Run the notebook cells in order. The recorded configuration uses chunk size 1,000 characters, overlap 200 characters, top-k 3, and a 4,096-token input budget. The language-model call requires internet access and a valid Groq account/API key. Reproduced timings will vary by environment.
+The notebook's first setup cell installs the dependencies. A GPU run requires access to the gated Hugging Face model and a Colab secret named `HF_TOKEN`. The CPU fallback requires a Colab secret named `GROQ_API_KEY`. Do not commit API credentials. To produce a CPU-GPU comparison, first fix the CPU initialization error (`embeddings` undefined), then rerun the same configurations on CPU and GPU and compare matched settings.
 
 ## Repository files
 
 | File | Purpose |
 |---|---|
-| `files/PT_F1_BILLONES_JERMAINE_FINAL_GROQ(2).ipynb` | **Not currently in project folder.** Professor-provided notebook used for the learning activity. |
-| `files/ESD-GI-2026-2027(3).pdf` | **Not currently in project folder.** Professor-provided handbook PDF used as the RAG source. |
-| `files/Chunk_Configuration(2).xlsx` | **Not currently in project folder.** Professor-provided chunk-configuration workbook. |
-| `files/BillonesJermaine_IEEE_Report_Education_RAG(2).pdf` | **Not currently in project folder.** Activity paper describing the workflow and reported outputs. |
-| `README.md` | Activity overview, methods, results, attribution, and limitations |
+| [`UNDEV_RAG_Experiment_Notebook.ipynb`](UNDEV_RAG_Experiment_Notebook.ipynb) | Professor-provided experiment notebook |
+| [`UNDEV_RAG_Experiment_Data.zip`](UNDEV_RAG_Experiment_Data.zip) | Source PDFs and professor-provided test-question workbook |
+| [`UNDEV_RAG_Experiment_Results.xlsx`](UNDEV_RAG_Experiment_Results.xlsx) | Available experiment results workbook |
+| [`UNDEV_RAG_Experiment_Report.pdf`](UNDEV_RAG_Experiment_Report.pdf) | Paper describing the method, results, and limitations |
+| `README.md` | Activity overview, methods, results, attribution, and reproduction notes |
 
-**Not included:** the paper's generated `ESD-GI-2026-2027_chunks_inspection.xlsx` export. It is distinct from the included chunk-configuration workbook.
+The CSV run logs mentioned in the paper are not included as separate files. The CPU log is described in the paper but contains failed-run records without benchmark measurements.
 
 ## Citation and academic integrity
 
-When reusing this repository, retain the attribution that the professor supplied the source PDF, configuration workbook, and starter notebook. Do not present the supplied code or course materials as independently authored. The student's work represented here is completion and interpretation of the assigned workflow and documentation of its reported outputs and limitations.
+Retain the attribution that the professor supplied the experiment notebook, documents, and test-question workbook. Do not present supplied code or materials as independently authored. The paper lists Jermaine Billones, Aniel Cordova, and Jossephine Yvonne Garcia as authors and describes their respective roles in the CPU experiment, GPU experiment, debugging, and paper preparation.
 
 ## License
 
-No license is specified for this repository or its professor-provided course materials. Obtain permission from the instructor before redistributing or reusing those materials outside the intended academic context.
+No license is specified for the repository or professor-provided materials. Obtain permission from the instructor before redistributing or reusing course materials outside the intended academic context.
